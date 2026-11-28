@@ -1,6 +1,7 @@
 import { useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { useAppDispatch, useAppSelector } from "./hooks";
-import { initializeAuth, clearAuthenticatedUser } from "../features/auth/authSlice";
+import { initializeAuth, clearAuthenticatedUser, refreshAuthUser } from "../features/auth/authSlice";
 import { connectSocket } from "../features/socket/socketService";
 import { resetSocketState } from "../features/socket/socketSlice";
 import { syncInitialTheme } from "../features/theme/themeSlice";
@@ -8,7 +9,8 @@ import { setAccessToken } from "../api/client";
 
 export const AppStateBridge = () => {
     const dispatch = useAppDispatch();
-    const userId = useAppSelector((state) => state.auth.user?.id);
+    const navigate = useNavigate();
+    const userId = useAppSelector((state) => state.auth.user?.suspension ? undefined : state.auth.user?.id);
 
     useEffect(() => {
         void dispatch(initializeAuth());
@@ -20,6 +22,15 @@ export const AppStateBridge = () => {
         window.addEventListener("auth:unauthorized", handleUnauthorized);
         return () => window.removeEventListener("auth:unauthorized", handleUnauthorized);
     }, [dispatch]);
+
+    useEffect(() => {
+        function onRestricted() {
+            navigate("/account/status", { replace: true });
+            void dispatch(refreshAuthUser());
+        }
+        window.addEventListener("account:restricted", onRestricted);
+        return () => window.removeEventListener("account:restricted", onRestricted);
+    }, [dispatch, navigate]);
 
     useEffect(() => {
         if (userId) return connectSocket(userId, dispatch);

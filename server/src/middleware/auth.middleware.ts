@@ -1,46 +1,39 @@
 import type { Request, Response, NextFunction } from "express";
 import { verifyAccessToken, type TokenPayload } from "../lib/jwt.js";
+import { accountSuspension, getSocialSession } from "../lib/account-status.js";
 
 
 export interface AuthenticatedRequest extends Request {
     user?: TokenPayload;
+    suspension?: ReturnType<typeof accountSuspension>;
 }
 
-export const authenticateToken = (req: AuthenticatedRequest,res:Response,next: NextFunction) => {
-    const authHeader = req.headers.authorization;
-    const token = authHeader && authHeader.startsWith("Bearer ") ? authHeader.split(" ")[1] : null;
+function authenticate({ optional = false, allowSuspended = false } = {}) {
+    return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+        const token = req.get("authorization")?.match(/^Bearer (\S+)$/i)?.[1];
+        if (!token) {
+            if (optional) return next();
+            return res.status(401).json({ error: "Access Token required" });
+        }
 
-    if(!token){
-        return res.status(401).json({error: "Access Token required"});
-    }
-
-    try {
-        const decoded = verifyAccessToken(token);
+        let decoded: TokenPayload;
+        try {
+            decoded = verifyAccessToken(token);
+        } catch {
+            if (optional) return next();
+            return res.status(403).json({ error: "Invalid or expired access token" });
+        }
+        const session = await getSocialSession(decoded);
+        if (!session) return res.status(401).json({ error: "Session revoked. Sign in again." });
+        if (session.suspension && !allowSuspended) {
+            return res.status(403).json({ error: "Account suspended.", code: "ACCOUNT_SUSPENDED" });
+        }
         req.user = decoded;
+        req.suspension = session.suspension;
         return next();
-    } catch (error) {
-        return res.status(403).json({ error: "Invalid or expired access token" });
-    }
-};
+    };
+}
 
-export const optionalAuthenticateToken = (
-    req: AuthenticatedRequest,
-    _res: Response,
-    next: NextFunction
-) => {
-    const authHeader = req.headers.authorization;
-    const token = authHeader && authHeader.startsWith("Bearer ") ? authHeader.split(" ")[1] : null;
-
-    if (!token) {
-        return next();
-    }
-
-    try {
-        const decoded = verifyAccessToken(token);
-        req.user = decoded;
-    } catch {
-        // Token is invalid/expired, continue as anonymous guest
-    }
-
-    return next();
-};
+export const authenticateToken = authenticate();
+export const optionalAuthenticateToken = authenticate({ optional: true });
+export const authenticateAccountOwner = authenticate({ allowSuspended: true });

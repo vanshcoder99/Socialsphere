@@ -3,6 +3,7 @@ import type { Server as HttpServer } from "http";
 import { verifyAccessToken } from "./lib/jwt.js";
 import { prisma } from "./index.js";
 import { directMessageAccessError, getDirectMessageAccess } from "./lib/direct-message-access.js";
+import { getSocialSession } from "./lib/account-status.js";
 
 let io: SocketIOServer | null = null;
 
@@ -34,7 +35,7 @@ export const initSocket = (httpServer: HttpServer): SocketIOServer => {
     });
 
     // Authentication Middleware for WebSocket handshakes
-    io.use((socket, next) => {
+    io.use(async (socket, next) => {
         try {
             const token =
                 socket.handshake.auth?.token ||
@@ -46,6 +47,8 @@ export const initSocket = (httpServer: HttpServer): SocketIOServer => {
             }
 
             const payload = verifyAccessToken(token);
+            const session = await getSocialSession(payload);
+            if (!session || session.suspension) return next(new Error("This account cannot connect"));
             socket.data.user = payload;
             next();
         } catch (err: any) {
@@ -67,16 +70,22 @@ export const initSocket = (httpServer: HttpServer): SocketIOServer => {
         }
 
         // Allow authenticated user to authenticate late (e.g. after login)
-        socket.on("authenticate", (token: string) => {
+        socket.on("authenticate", async (token: string) => {
             try {
                 if (!token || typeof token !== "string") {
                     socket.emit("auth_error", { message: "Token is required" });
                     return;
                 }
                 const payload = verifyAccessToken(token);
+                const session = await getSocialSession(payload);
+                if (!session || session.suspension) {
+                    socket.emit("auth_error", { message: "This account cannot connect" });
+                    return;
+                }
                 // Leave any prior user rooms if re-authenticating as a different user
                 for (const room of socket.rooms) {
-                    if (room.startsWith("user_") && room !== `user_${payload.userId}`) {
+                    if ((room.startsWith("user_") || room.startsWith("conv_")) &&
+                        socket.data.user?.userId !== payload.userId) {
                         socket.leave(room);
                     }
                 }
@@ -89,6 +98,18 @@ export const initSocket = (httpServer: HttpServer): SocketIOServer => {
             }
         });
 
+        async function isSessionActive() {
+            const payload = socket.data.user;
+            if (!payload) return false;
+            const session = await getSocialSession(payload);
+            if (!socket.connected || socket.data.user?.userId !== payload.userId ||
+                socket.data.user?.sessionVersion !== payload.sessionVersion) return false;
+            if (session && !session.suspension) return true;
+            socket.emit("account:restricted");
+            socket.disconnect(true);
+            return false;
+        }
+
         // Join conversation room for real-time DM streaming (strictly authorized to participants only)
         socket.on("join_conversation", async (conversationId: string) => {
             const currentUserId = socket.data?.user?.userId;
@@ -98,6 +119,7 @@ export const initSocket = (httpServer: HttpServer): SocketIOServer => {
             }
 
             try {
+                if (!await isSessionActive()) return;
                 const participants = await prisma.conversationParticipant.findMany({
                     where: { conversationId },
                     select: { userId: true },
@@ -111,6 +133,7 @@ export const initSocket = (httpServer: HttpServer): SocketIOServer => {
                         socket.emit("auth_error", { message: directMessageAccessError(access) });
                         return;
                     }
+                    if (!await isSessionActive() || socket.data.user?.userId !== currentUserId) return;
                     socket.join(`conv_${conversationId}`);
                     socket.emit("joined_conversation", { conversationId });
                 } else {
@@ -130,7 +153,8 @@ export const initSocket = (httpServer: HttpServer): SocketIOServer => {
         });
 
         // User typing indicator in conversation (strictly scoped to authorized room members)
-        socket.on("typing", async ({ conversationId, isTyping }: { conversationId: string; isTyping: boolean }) => {
+        socket.on("typing", async (event?: { conversationId: string; isTyping: boolean }) => {
+            const { conversationId, isTyping } = event ?? {};
             const currentUserId = socket.data?.user?.userId;
             if (!currentUserId || !conversationId) return;
 
@@ -139,23 +163,29 @@ export const initSocket = (httpServer: HttpServer): SocketIOServer => {
                 return;
             }
 
-            const participants = await prisma.conversationParticipant.findMany({
-                where: { conversationId },
-                select: { userId: true },
-            });
-            const peer = participants.find((entry) => entry.userId !== currentUserId);
-            if (!peer || !(await getDirectMessageAccess(currentUserId, peer.userId)).allowed) {
-                socket.leave(`conv_${conversationId}`);
-                socket.emit("auth_error", { message: "A blocked account cannot access this chat" });
-                return;
-            }
+            try {
+                if (!await isSessionActive()) return;
+                const participants = await prisma.conversationParticipant.findMany({
+                    where: { conversationId },
+                    select: { userId: true },
+                });
+                const peer = participants.find((entry) => entry.userId !== currentUserId);
+                if (!peer || !(await getDirectMessageAccess(currentUserId, peer.userId)).allowed) {
+                    socket.leave(`conv_${conversationId}`);
+                    socket.emit("auth_error", { message: "This chat is unavailable" });
+                    return;
+                }
 
-            socket.to(`conv_${conversationId}`).emit("user_typing", {
-                conversationId,
-                userId: currentUserId,
-                username: socket.data?.user?.username,
-                isTyping: Boolean(isTyping),
-            });
+                if (!await isSessionActive() || socket.data.user?.userId !== currentUserId) return;
+                socket.to(`conv_${conversationId}`).emit("user_typing", {
+                    conversationId,
+                    userId: currentUserId,
+                    username: socket.data?.user?.username,
+                    isTyping: Boolean(isTyping),
+                });
+            } catch {
+                socket.emit("auth_error", { message: "Could not verify conversation access" });
+            }
         });
 
         socket.on("disconnect", () => {
@@ -165,6 +195,12 @@ export const initSocket = (httpServer: HttpServer): SocketIOServer => {
 
     return io;
 };
+
+export function disconnectRestrictedUser(userId: string) {
+    const room = `user_${userId}`;
+    io?.to(room).emit("account:restricted");
+    io?.in(room).disconnectSockets(true);
+}
 
 // Emit real-time notification to a specific user
 export const emitNotificationToUser = (userId: string, notification: any) => {

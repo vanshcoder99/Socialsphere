@@ -3,7 +3,7 @@ import type { Response } from "express";
 import { prisma } from "../index.js";
 import type { AuthenticatedRequest } from "../middleware/auth.middleware.js";
 import { formatTweetMedia } from "./tweet.controller.js";
-import { getUserContentAccess, visibleTweetWhere } from "../lib/privacy.js";
+import { getUserContentAccess, moderationVisibleTweetWhere, visibleTweetWhere } from "../lib/privacy.js";
 import { getUserEntitlements } from "../lib/entitlements.js";
 import { countCharacters } from "../lib/plan-config.js";
 
@@ -24,7 +24,7 @@ export const toggleLike = async (req: AuthenticatedRequest, res: Response) => {
         }
 
         const tweet = await prisma.tweet.findUnique({
-            where: { id: tweetId },
+            where: { id: tweetId, ...moderationVisibleTweetWhere() },
             select: { id: true, authorId: true },
         });
 
@@ -150,7 +150,7 @@ export const toggleRetweet = async (req: AuthenticatedRequest, res: Response) =>
         }
 
         const tweet = await prisma.tweet.findUnique({
-            where: { id: tweetId },
+            where: { id: tweetId, ...moderationVisibleTweetWhere() },
             select: { id: true, authorId: true },
         });
 
@@ -279,7 +279,7 @@ export const toggleBookmark = async (req: AuthenticatedRequest, res: Response) =
         }
 
         const tweet = await prisma.tweet.findUnique({
-            where: { id: tweetId },
+            where: { id: tweetId, ...moderationVisibleTweetWhere() },
             select: { id: true, authorId: true },
         });
 

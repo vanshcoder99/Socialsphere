@@ -1,3 +1,4 @@
+import { callOpenRouter as requestOpenRouter, type OpenRouterMessage } from "../lib/openrouter.js";
 import type { Response } from "express";
 import type { AuthenticatedRequest } from "../middleware/auth.middleware.js";
 import { consumeAICredit, getCachedAIResponse, requireAIEntitlement } from "../lib/entitlements.js";
@@ -26,118 +27,15 @@ const checkRateLimit = (userId: string): boolean => {
 // ==========================================
 // 1. OPENROUTER CALL HELPER
 // ==========================================
-async function callOpenRouter(systemPrompt: string, userMessage: string, maxTokens = 250) {
-    const apiKey = process.env.OPENROUTER_API_KEY?.trim();
-    if (!apiKey) {
-        const error: any = new Error(
-            "OPENROUTER_API_KEY is not configured in backend environment variables."
-        );
-        error.statusCode = 503;
-        throw error;
-    }
-
-    const model = process.env.OPENROUTER_MODEL?.trim() || "openai/gpt-4o-mini";
-    const clientUrl = process.env.CLIENT_URL?.trim() || "http://localhost:5173";
-
-    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST",
-        headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "HTTP-Referer": clientUrl,
-            "X-Title": "SocialSphere",
-            "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-            model,
-            messages: [
-                { role: "system", content: systemPrompt },
-                { role: "user", content: userMessage },
-            ],
-            temperature: 0.75,
-            max_tokens: maxTokens,
-        }),
-        signal: AbortSignal.timeout(20000), // 20-second timeout
-    });
-
-    const data: any = await response.json().catch(() => null);
-
-    if (!response.ok) {
-        const errorMsg = data?.error?.message || `OpenRouter API error (${response.status})`;
-        const error: any = new Error(errorMsg);
-        error.statusCode = response.status === 401 ? 401 : response.status === 429 ? 429 : 502;
-        throw error;
-    }
-
-    const choice = data?.choices?.[0]?.message?.content?.trim();
-    if (!choice) {
-        const error: any = new Error("OpenRouter returned an empty completion response.");
-        error.statusCode = 502;
-        throw error;
-    }
-
-    return {
-        rawContent: choice,
-        model: data?.model || model,
-        provider: "OpenRouter",
-        tokensUsed: data?.usage?.total_tokens || 0,
-    };
+function callOpenRouter(systemPrompt: string, userMessage: string, maxTokens = 250) {
+    return requestOpenRouter([
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userMessage },
+    ], { maxTokens, temperature: 0.75, timeoutMs: 20000 });
 }
 
-async function callOpenRouterChat(
-    messages: Array<{ role: "system" | "user" | "assistant"; content: string }>,
-    maxTokens = 650
-) {
-    const apiKey = process.env.OPENROUTER_API_KEY?.trim();
-    if (!apiKey) {
-        const error: any = new Error(
-            "OPENROUTER_API_KEY is not configured in backend environment variables."
-        );
-        error.statusCode = 503;
-        throw error;
-    }
-
-    const model = process.env.OPENROUTER_MODEL?.trim() || "openai/gpt-4o-mini";
-    const clientUrl = process.env.CLIENT_URL?.trim() || "http://localhost:5173";
-
-    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST",
-        headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "HTTP-Referer": clientUrl,
-            "X-Title": "SocialSphere",
-            "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-            model,
-            messages,
-            temperature: 0.7,
-            max_tokens: maxTokens,
-        }),
-        signal: AbortSignal.timeout(30000),
-    });
-
-    const data: any = await response.json().catch(() => null);
-
-    if (!response.ok) {
-        const errorMsg = data?.error?.message || `OpenRouter API error (${response.status})`;
-        const error: any = new Error(errorMsg);
-        error.statusCode = response.status === 401 ? 401 : response.status === 429 ? 429 : 502;
-        throw error;
-    }
-
-    const choice = data?.choices?.[0]?.message?.content?.trim();
-    if (!choice) {
-        const error: any = new Error("OpenRouter returned an empty completion response.");
-        error.statusCode = 502;
-        throw error;
-    }
-
-    return {
-        rawContent: choice,
-        model: data?.model || model,
-        provider: "OpenRouter",
-        tokensUsed: data?.usage?.total_tokens || 0,
-    };
+function callOpenRouterChat(messages: OpenRouterMessage[], maxTokens: number) {
+    return requestOpenRouter(messages, { maxTokens, temperature: 0.7, timeoutMs: 30000 });
 }
 
 // ==========================================

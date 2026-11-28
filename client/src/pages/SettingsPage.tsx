@@ -313,6 +313,11 @@ export const SettingsPage = () => {
                             <LockKeyhole size={20} className="shrink-0 text-text-muted" />
                             <span className="min-w-0 flex-1"><span className="block font-semibold text-text-primary">Change your password</span><span className="mt-1 block text-sm text-text-secondary">Update the password for your account</span></span><ChevronRight size={19} className="shrink-0 text-text-muted" />
                         </button>
+                        <Link to="/account/status" className="flex w-full items-center gap-4 px-5 py-5 text-left transition hover:bg-surface-secondary sm:px-6">
+                            <ShieldCheck size={20} className="shrink-0 text-text-muted" />
+                            <span className="min-w-0 flex-1"><span className="block font-semibold text-text-primary">Account status and appeals</span><span className="mt-1 block text-sm text-text-secondary">View your moderation notices and appeal decisions</span></span>
+                            <ChevronRight size={19} className="shrink-0 text-text-muted" />
+                        </Link>
                     </div>}
 
                     {!currentResource && selectedSection === "your-account" && accountPage === "account-information" && <section className="rounded-2xl border border-border-dark bg-surface-primary p-5 sm:p-6">

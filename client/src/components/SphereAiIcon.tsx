@@ -18,7 +18,7 @@ export const SphereAiIcon: React.FC<SphereAiIconProps> = ({
         >
             {showPulse && (
                 <div
-                    className="absolute inset-0 rounded-full animate-ping opacity-25"
+                    className="pointer-events-none absolute inset-0 rounded-full animate-ping opacity-25"
                     style={{
                         background: "radial-gradient(circle, #38bdf8 0%, #818cf8 50%, #c084fc 100%)",
                     }}

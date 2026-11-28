@@ -2,6 +2,7 @@ import type { Response } from "express";
 import { prisma } from "../index.js";
 import type { AuthenticatedRequest } from "../middleware/auth.middleware.js";
 import { privateTweetNotificationWhere } from "../lib/privacy.js";
+import type { Prisma } from "../generated/prisma/client.js";
 
 // ==========================================
 // 1. GET USER NOTIFICATIONS
@@ -25,10 +26,14 @@ export const getNotifications = async (req: AuthenticatedRequest, res: Response)
         });
         blockedUserIds = blocks.map((b) => (b.blockerId === userId ? b.blockedId : b.blockerId));
 
-        const whereClause: any = {
+        const whereClause: Prisma.NotificationWhereInput = {
             userId,
-            ...(blockedUserIds.length > 0 ? { sourceUserId: { notIn: blockedUserIds } } : {}),
-            AND: [privateTweetNotificationWhere(userId)],
+            AND: [
+                privateTweetNotificationWhere(userId),
+                ...(blockedUserIds.length > 0 ? [{
+                    OR: [{ type: "MODERATION" as const }, { sourceUserId: { notIn: blockedUserIds } }],
+                }] : []),
+            ],
         };
 
         const [notifications, totalCount, unreadCount] = await Promise.all([

@@ -3,7 +3,7 @@ import type { Request, Response } from "express";
 import { prisma } from "../index.js";
 import type { AuthenticatedRequest } from "../middleware/auth.middleware.js";
 import { deleteCloudinaryAsset } from "../lib/cloudinary.js";
-import { getUserContentAccess, visibleTweetWhere } from "../lib/privacy.js";
+import { getUserContentAccess, moderationVisibleTweetWhere, visibleTweetWhere } from "../lib/privacy.js";
 import { getUserEntitlements } from "../lib/entitlements.js";
 import { countCharacters } from "../lib/plan-config.js";
 
@@ -566,7 +566,7 @@ export const getTweetById = async (req: AuthenticatedRequest, res: Response) => 
         }
 
         const tweet = await prisma.tweet.findUnique({
-            where: { id },
+            where: { id, ...moderationVisibleTweetWhere() },
             include: {
                 author: {
                     select: {
@@ -735,7 +735,7 @@ export const createReply = async (req: AuthenticatedRequest, res: Response) => {
         }
 
         const parentTweet = await prisma.tweet.findUnique({
-            where: { id: parentTweetId },
+            where: { id: parentTweetId, ...moderationVisibleTweetWhere() },
             select: { id: true, authorId: true },
         });
 
@@ -935,7 +935,7 @@ export const deleteTweet = async (req: AuthenticatedRequest, res: Response) => {
         }
 
         const tweet = await prisma.tweet.findUnique({
-            where: { id },
+            where: { id, hiddenAt: null },
             include: { media: true },
         });
 
@@ -946,6 +946,15 @@ export const deleteTweet = async (req: AuthenticatedRequest, res: Response) => {
         if (tweet.authorId !== userId) {
             return res.status(403).json({ error: "You are not authorized to delete this post" });
         }
+
+        // Delete the visible database post before cleaning up its media.
+        await prisma.$transaction(async (tx) => {
+            await tx.tweet.updateMany({
+                where: { parentTweetId: id },
+                data: { parentTweetId: null },
+            });
+            await tx.tweet.delete({ where: { id, hiddenAt: null } });
+        });
 
         // Clean up Cloudinary assets associated with this post
         if (tweet.media && tweet.media.length > 0) {
@@ -959,18 +968,6 @@ export const deleteTweet = async (req: AuthenticatedRequest, res: Response) => {
                 }
             }
         }
-
-        // Cleanly disassociate child replies before deleting parent post to avoid foreign-key constraint failure
-        await prisma.$transaction(async (tx) => {
-            await tx.tweet.updateMany({
-                where: { parentTweetId: id },
-                data: { parentTweetId: null },
-            });
-
-            await tx.tweet.delete({
-                where: { id },
-            });
-        });
 
         return res.status(200).json({ message: "Post deleted successfully" });
     } catch (error) {
@@ -1004,7 +1001,7 @@ export const getUserTweets = async (req: AuthenticatedRequest, res: Response) =>
         }
 
         const targetUser = await prisma.user.findUnique({
-            where: { username },
+            where: { username, role: "USER" },
             select: { id: true, isPrivate: true },
         });
 
@@ -1047,7 +1044,7 @@ export const getUserTweets = async (req: AuthenticatedRequest, res: Response) =>
 
         const [tweets, totalCount] = await Promise.all([
             prisma.tweet.findMany({
-                where: { authorId: targetUser.id, parentTweetId: null },
+                where: { authorId: targetUser.id, parentTweetId: null, ...moderationVisibleTweetWhere() },
                 orderBy: [{ createdAt: "desc" }, { id: "desc" }],
                 skip: offset,
                 take: limit,
@@ -1080,7 +1077,7 @@ export const getUserTweets = async (req: AuthenticatedRequest, res: Response) =>
                 },
             }),
             prisma.tweet.count({
-                where: { authorId: targetUser.id, parentTweetId: null },
+                where: { authorId: targetUser.id, parentTweetId: null, ...moderationVisibleTweetWhere() },
             }),
         ]);
 
@@ -1412,7 +1409,7 @@ export const recordTweetView = async (req: Request, res: Response) => {
         const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
         if (!id) return res.status(400).json({ success: false });
         const updated = await prisma.tweet.update({
-            where: { id },
+            where: { id, ...moderationVisibleTweetWhere() },
             data: { views: { increment: 1 } },
             select: { id: true, views: true },
         });
@@ -1434,11 +1431,11 @@ export const recordBatchTweetViews = async (req: Request, res: Response) => {
         if (validIds.length === 0) {
             return res.status(200).json({ success: true, count: 0 });
         }
-        await prisma.tweet.updateMany({
-            where: { id: { in: validIds } },
+        const updated = await prisma.tweet.updateMany({
+            where: { id: { in: validIds }, ...moderationVisibleTweetWhere() },
             data: { views: { increment: 1 } },
         });
-        return res.status(200).json({ success: true, count: validIds.length });
+        return res.status(200).json({ success: true, count: updated.count });
     } catch {
         return res.status(200).json({ success: false });
     }

@@ -14,6 +14,11 @@ model User {
   email       String       @unique
   password    String? // null for Google-only users
   provider    AuthProvider @default(LOCAL)
+  role        UserRole     @default(USER)
+  sessionVersion   Int      @default(0)
+  suspendedAt      DateTime?
+  suspensionEndsAt DateTime?
+  suspensionReason String?
   firebaseUid String?      @unique // only set for Google users
   bio         String?
   avatarUrl   String?
@@ -38,6 +43,12 @@ model User {
   blocking  Block[] @relation("Blocking")
   blockedBy Block[] @relation("BlockedBy")
 
+  submittedReports Report[] @relation("ReportReporter")
+  receivedReports  Report[] @relation("ReportTarget")
+  moderationActions ModerationAction[] @relation("ModerationTarget")
+  adminActions      ModerationAction[] @relation("ModerationAdmin")
+  reviewedAppeals   Appeal[] @relation("AppealReviewer")
+
   notifications          Notification[] @relation("NotificationRecipient")
   triggeredNotifications Notification[] @relation("NotificationSource")
 
@@ -53,6 +64,123 @@ model User {
 enum AuthProvider {
   LOCAL
   GOOGLE
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum ReportType {
+  USER
+  POST
+}
+
+enum ReportStatus {
+  PENDING
+  UNDER_REVIEW
+  RESOLVED
+  DISMISSED
+}
+
+enum ReportAnalysisState {
+  QUEUED
+  PROCESSING
+  READY
+  UNAVAILABLE
+}
+
+model Report {
+  id             String       @id @default(cuid())
+  type           ReportType
+  status         ReportStatus @default(PENDING)
+  reason         String
+  description    String?
+  createdAt      DateTime     @default(now())
+  reporterId     String
+  reporter       User         @relation("ReportReporter", fields: [reporterId], references: [id])
+  targetUserId   String
+  targetUser     User         @relation("ReportTarget", fields: [targetUserId], references: [id])
+  // Save the original ID and evidence even when the author deletes a post.
+  targetId       String
+  targetUsername String
+  content        String?
+  postMediaUrls  String[]     @default([])
+  analysisState     ReportAnalysisState @default(QUEUED)
+  analysisClaimedAt DateTime?
+  aiAnalysis        Json?
+  moderationActions ModerationAction[]
+
+  @@index([reporterId, createdAt])
+  @@index([targetUserId, createdAt])
+  @@index([status, createdAt])
+  @@index([type, targetId, createdAt])
+  @@index([analysisState, analysisClaimedAt, createdAt])
+}
+
+enum ModerationType {
+  DISMISS
+  WARN
+  HIDE_POST
+  RESTORE_POST
+  SUSPEND_TEMPORARY
+  SUSPEND_PERMANENT
+  RESTORE_ACCOUNT
+  REPORT_REVIEW_STARTED
+  APPEAL_UPHELD
+  APPEAL_REDUCED
+  APPEAL_CORRECTED
+  REPLACE_SUSPENSION_WITH_WARNING
+}
+
+model ModerationAction {
+  id           String         @id @default(cuid())
+  type         ModerationType
+  reason       String
+  createdAt    DateTime       @default(now())
+  adminId      String
+  admin        User           @relation("ModerationAdmin", fields: [adminId], references: [id])
+  targetUserId String
+  targetUser   User           @relation("ModerationTarget", fields: [targetUserId], references: [id])
+  postId       String?
+  reportId     String?
+  report       Report?        @relation(fields: [reportId], references: [id], onDelete: SetNull)
+  previousStatus String?
+  newStatus      String?
+  appeal         Appeal? @relation("AppealedAction")
+  appealId       String?
+  resolvedAppeal Appeal? @relation("AppealResolution", fields: [appealId], references: [id], onDelete: Restrict)
+
+  @@index([targetUserId, createdAt])
+  @@index([reportId, createdAt])
+  @@index([createdAt, id])
+  @@index([appealId, createdAt])
+}
+
+enum AppealDecision {
+  UPHOLD
+  REDUCE_PENALTY
+  RESTORE_ACCOUNT
+  RESTORE_POST
+  REPLACE_WITH_WARNING
+}
+
+model Appeal {
+  id             String           @id @default(cuid())
+  actionId       String           @unique
+  action         ModerationAction @relation("AppealedAction", fields: [actionId], references: [id], onDelete: Restrict)
+  explanation    String
+  supportingInfo String?
+  createdAt      DateTime         @default(now())
+  decision       AppealDecision?
+  decisionVersion Int              @default(0)
+  decisionReason String?
+  decidedAt      DateTime?
+  reviewerId     String?
+  reviewer       User?            @relation("AppealReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+  decisions      ModerationAction[] @relation("AppealResolution")
+
+  @@index([decision, createdAt])
 }
 
 model RefreshToken {
@@ -72,6 +200,7 @@ model Tweet {
   mediaUrl  String?
   mediaType MediaType?
   views     Int        @default(0)
+  hiddenAt  DateTime?
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
 
@@ -330,6 +459,7 @@ model Notification {
   sourceUser   User             @relation("NotificationSource", fields: [sourceUserId], references: [id], onDelete: Cascade)
   type         NotificationType
   tweetId      String?
+  message      String?
   tweet        Tweet?           @relation(fields: [tweetId], references: [id], onDelete: Cascade)
   read         Boolean          @default(false)
   createdAt    DateTime         @default(now())
@@ -346,6 +476,7 @@ enum NotificationType {
   FOLLOW_REQUEST_ACCEPTED
   FOLLOW_REQUEST_REJECTED
   REPLY
+  MODERATION
 }
 
 model Hashtag {
@@ -373,6 +504,8 @@ model Conversation {
   updatedAt    DateTime                  @updatedAt
   participants ConversationParticipant[]
   messages     Message[]
+
+  @@index([status, requestedById])
 }
 
 model ConversationParticipant {

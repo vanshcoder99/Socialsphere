@@ -8,6 +8,7 @@ export interface PaginationProps {
     disabled?: boolean;
     totalCount?: number;
     limit?: number;
+    ariaLabel?: string;
 }
 
 export const Pagination: React.FC<PaginationProps> = ({
@@ -16,6 +17,7 @@ export const Pagination: React.FC<PaginationProps> = ({
     onPageChange,
     disabled = false,
     totalCount,
+    ariaLabel = "Feed pagination navigation",
 }) => {
     // Hide pagination if only 1 page or invalid
     if (totalPages <= 1) return null;
@@ -58,7 +60,7 @@ export const Pagination: React.FC<PaginationProps> = ({
     return (
         <nav
             className="flex flex-col items-center justify-center gap-2.5 py-6 px-4 my-4 border-t border-border-dark w-full select-none"
-            aria-label="Feed pagination navigation"
+            aria-label={ariaLabel}
             role="navigation"
         >
             <div className="inline-flex items-center justify-center gap-1.5 flex-wrap">

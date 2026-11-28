@@ -31,6 +31,7 @@
   - [Real-Time Messaging & Notifications](#5-real-time-messaging--notifications)
   - [Privacy & Social Graph](#6-privacy--social-graph)
   - [Authentication & Security](#7-authentication--security)
+  - [Admin Dashboard & Community Moderation](#8-admin-dashboard--community-moderation-system)
 - [Design System](#-design-system)
 - [Tech Stack](#-tech-stack)
 - [Project Architecture](#-project-architecture)
@@ -38,6 +39,12 @@
   - [Prerequisites](#prerequisites)
   - [Backend Setup](#1-backend-setup)
   - [Frontend Setup](#2-frontend-setup)
+- [Admin Dashboard & Moderation Guide](#-admin-dashboard--moderation-guide)
+  - [Admin Account Provisioning](#1-admin-account-provisioning)
+  - [Admin Portal Features](#2-admin-portal-features)
+  - [User Account Status & Appeals Portal](#3-user-account-status--appeals-portal)
+  - [AI-Powered Report Analysis](#4-ai-powered-report-analysis)
+  - [API Endpoints Reference](#5-api-endpoints-reference)
 - [Environment Variables](#-environment-variables)
 - [Deployment on Render](#-deployment-on-render)
 - [Testing](#-testing)
@@ -106,6 +113,16 @@ Powered by server-side OpenRouter API integration:
 - **JWT Architecture**: Short-lived access tokens with HTTP-only, secure refresh token rotation cookies.
 - **Reverse Proxy Ready**: Configured with `trust proxy` and cross-site CORS for seamless production deployment behind cloud proxies.
 
+### 8. Admin Dashboard & Community Moderation System
+SocialSphere includes an enterprise-grade administration and community safety suite:
+- **Dedicated Administration Area (`/admin/*`)**: Isolated administrative portal featuring branded dark-themed login, session duration controls, and automatic 15-minute token expiry.
+- **Role-Based Access Control (RBAC)**: Enforced via `UserRole` (`USER`, `ADMIN`), dedicated admin JWTs (`verifyAdminAccessToken`), and rate-limited brute-force protection.
+- **In-App Account & Post Reporting**: Users can report accounts and posts with structured violation categories and custom explanations. Snapshot preservation ensures reported post content and media URLs remain auditable even if deleted by authors.
+- **Automated AI Report Analysis (OpenRouter)**: Real-time asynchronous worker queues new reports for AI review, assessing credibility (`CREDIBLE`, `INCONCLUSIVE`, `POTENTIALLY_ABUSIVE`), extracting verbatim quotes/evidence, evaluating user reporting patterns, and assigning risk tiers (`LOW`, `MEDIUM`, `HIGH`) to accelerate human review.
+- **Multi-Tiered Enforcement Actions**: Administrators can dismiss reports, issue official account warnings, hide or restore individual posts, impose temporary suspensions (1, 7, or 30 days) with automatic session and socket revocation, execute permanent suspensions, or restore accounts.
+- **User Appeals & Transparency (`/account/status`)**: Suspended or warned users are automatically routed to a dedicated Account Status center where they can inspect active penalties, review official moderation notices, and submit structured appeals.
+- **Dual-Admin Appeal Review & Corrections**: Independent administrator workflow for upholding, reducing, or replacing suspensions with warnings, accompanied by a complete immutable audit log (`APPEAL_CORRECTED`).
+
 ---
 
 ## 🎨 Design System
@@ -157,25 +174,32 @@ Socialsphere/
 ├── client/                     # Frontend Application (React 19 + Vite)
 │   ├── public/                 # Static assets & icons
 │   ├── src/
-│   │   ├── api/                # Axios instance, baseURL normalization, refresh interceptors
-│   │   ├── components/         # Composer, TweetCard, Sidebars, Modals, EmojiPicker
-│   │   ├── features/           # Auth, Socket, and Tweet feature slices/hooks
-│   │   ├── pages/              # Feed, Profile, Plans, Billing, Messages, Notifications
-│   │   ├── types/              # Global TypeScript interfaces & Razorpay window types
-│   │   ├── App.tsx             # Route definitions & layout shell
+│   │   ├── api/                # Axios client, admin API client (adminApi)
+│   │   ├── components/         # Composer, TweetCard, Sidebars, Modals, ReportModal, AccountAppeals
+│   │   ├── features/           # Auth, Socket, Tweet, Sphere AI feature slices/hooks
+│   │   ├── lib/                # Moderation labels, report evidence helpers
+│   │   ├── pages/
+│   │   │   ├── admin/          # AdminArea, AdminReports, AdminUsers, AdminAppeals, AdminActivity, ModerationForm
+│   │   │   ├── AccountStatusPage.tsx # Suspended user portal & appeals interface
+│   │   │   └── ... (Feed, Profile, Plans, Billing, Messages, Notifications)
+│   │   ├── types/              # Global TypeScript interfaces, moderation types & Razorpay window types
+│   │   ├── App.tsx             # Route definitions (/admin/* and /account/status guards)
 │   │   └── main.tsx            # App mounting & context providers
 │   ├── tailwind.config.js      # Obsidian Dark palette & typography tokens
 │   └── package.json
 │
 ├── server/                     # Backend API (Express 5 + Prisma 7)
 │   ├── prisma/
-│   │   └── schema.prisma       # Database schema (Users, Tweets, Billing, Messages)
+│   │   ├── migrations/         # Incremental additive migrations (roles, reports, appeals)
+│   │   └── schema.prisma       # Database schema (User, Tweet, Report, ModerationAction, Appeal)
+│   ├── scripts/
+│   │   └── provision-admin.ts  # CLI tool to provision dedicated admin accounts
 │   ├── src/
-│   │   ├── controllers/        # Auth, Tweet, User, Billing, AI, Media, Message controllers
-│   │   ├── lib/                # JWT, Prisma adapter, Cloudinary, Razorpay, OpenRouter, Firebase
-│   │   ├── middleware/         # Auth verification, Multer validation, error handlers
-│   │   ├── routes/             # Express API & Webhook route modules
-│   │   ├── socket.ts           # Socket.IO connection handlers & private rooms
+│   │   ├── controllers/        # Admin, AdminReports, Moderation, Appeal, Report, Auth, Tweet, AI, etc.
+│   │   ├── lib/                # Account status, Moderation, Report analysis (OpenRouter), JWT, Cloudinary, Razorpay
+│   │   ├── middleware/         # Admin RBAC (requireAdmin), Auth verification, Multer validation
+│   │   ├── routes/             # Admin, User, Tweet/Post, Auth, AI, Billing, Message routes
+│   │   ├── socket.ts           # Socket.IO handlers, rooms & real-time restricted user disconnect
 │   │   └── index.ts            # Server entry point, CORS, reverse proxy configuration
 │   └── package.json
 │
@@ -274,6 +298,140 @@ Socialsphere/
 
 ---
 
+## 🛡️ Admin Dashboard & Moderation Guide
+
+SocialSphere provides an isolated, full-featured administration dashboard (`/admin/*`) and community moderation subsystem designed for production scale, privacy protection, and transparent appeals.
+
+### 1. Admin Account Provisioning
+
+Administrative accounts are strictly separated from standard social accounts. To provision an administrator:
+
+1. **Deploy database migrations**:
+   Ensure all schema migrations are applied to your database:
+   ```bash
+   cd server
+   npx prisma migrate deploy
+   ```
+   > [!NOTE]
+   > Existing user accounts automatically receive the `USER` role.
+
+2. **Set one-time provisioning environment variables**:
+   Configure the following variables in `server/.env` (or temporary CLI environment):
+   - `ADMIN_EMAIL`: Valid, unused email address (e.g. `admin@socialsphere.com`).
+   - `ADMIN_USERNAME`: 3–30 alphanumeric characters or underscores (e.g. `admin_master`).
+   - `ADMIN_PASSWORD`: Strong password (min 16 characters, max 72 UTF-8 bytes).
+
+3. **Execute the provisioning script**:
+   ```bash
+   npx prisma generate
+   npm run admin:provision
+   ```
+   > [!IMPORTANT]
+   > Once provisioning succeeds, immediately remove `ADMIN_EMAIL`, `ADMIN_USERNAME`, and `ADMIN_PASSWORD` from your `.env` file. The script securely hashes the password with 12 bcrypt salt rounds and stores the user with the `ADMIN` role.
+
+---
+
+### 2. Admin Portal Features
+
+Navigate to `/admin/login` in your browser to sign in:
+
+* **Session Security**: Admin access tokens are kept in browser memory and expire after 15 minutes. Reloading or navigating away requires re-authentication. Brute-force protection limits failed login attempts (max 10 attempts per 15-minute window per IP) with constant-time dummy hashing.
+* **Dashboard Overview (`/admin/dashboard`)**: Displays live platform metrics including Total Social Accounts, Active Users, Pending Reports, Resolved Reports, Suspended Accounts, and Pending Appeals.
+* **Reports Center (`/admin/reports`)**:
+  - Filter reports by status (`ALL`, `PENDING`, `UNDER_REVIEW`, `RESOLVED`, `DISMISSED`) and target type (`POST`, `USER`).
+  - View real-time **AI Risk badges** (`LOW`, `MEDIUM`, `HIGH`) generated by the OpenRouter analysis worker.
+  - Review submitted complaints with verbatim excerpts, post content snapshots, media attachments, and the reported user's prior violation history.
+  - Preserves post snapshots and media URLs even if the author deletes the post after being reported.
+* **User Management (`/admin/users`)**: Search accounts by username or email. View received report counts, warning history, active suspension details, and execute direct moderation actions.
+* **Appeals Management (`/admin/appeals`)**: Review incoming user appeals for warnings, post removals, and account suspensions.
+* **Audit Activity Log (`/admin/activity`)**: Read-only chronological timeline of all administrative decisions, report status changes, and appeal resolutions.
+
+---
+
+### 3. Moderation Actions & Penalty System
+
+Administrators can execute targeted actions from the report or user review panels:
+
+| Action | Target | Description | Effect on User |
+|---|---|---|---|
+| `DISMISS` | Report | Dismiss unfounded report | Report marked `DISMISSED`; no penalty. |
+| `WARN` | User / Post | Issue an official policy warning | Logs warning and sends real-time `MODERATION` notice. |
+| `HIDE_POST` | Post | Remove post from public feeds | Sets `hiddenAt`; post is hidden from timelines and search. |
+| `RESTORE_POST` | Post | Restore previously hidden post | Clears `hiddenAt`; restores post visibility. |
+| `SUSPEND_TEMPORARY` | User | Time-bounded suspension (1, 7, 30 days) | Revokes active sessions, disconnects sockets, blocks access until expiration. |
+| `SUSPEND_PERMANENT` | User | Permanent ban (requires confirmation flag) | Revokes all sessions, disconnects sockets, indefinitely blocks access. |
+| `RESTORE_ACCOUNT` | User | Lift suspension immediately | Clears suspension dates; restores full account access. |
+
+> [!NOTE]
+> Database transactions utilize PostgreSQL row-level locks (`SELECT ... FOR NO KEY UPDATE`) during moderation execution to prevent race conditions. Administrators cannot moderate their own accounts or other administrators.
+
+---
+
+### 4. User Account Status & Appeals Portal (`/account/status`)
+
+SocialSphere prioritizes transparency and due process for all community members:
+
+1. **Automatic Account Protection**:
+   - If an account is suspended, all API endpoints (except `/api/auth/status` and `/api/auth/appeals`) return `403 Forbidden` (`code: ACCOUNT_SUSPENDED`).
+   - The frontend automatically redirects suspended users to `/account/status`.
+2. **Transparent Violation Details**:
+   - Displays suspension classification (`Temporary` vs. `Permanent`), official reason, start date, expiration timestamp, and administrative notices.
+3. **Structured Appeals Process**:
+   - Users can appeal any warning, post removal, or suspension directly from `/account/status`.
+   - Each moderation action accepts one appeal with up to 2,000 characters of explanation and optional supporting details.
+4. **Dual-Admin Review Workflow**:
+   - The original issuing administrator can select **Revoke suspension and issue warning** to restore account access.
+   - Overturning an upheld penalty, reducing suspension duration, or restoring accounts/posts requires review by a **second, independent administrator** to guarantee impartiality.
+   - Every appeal decision or subsequent correction records a new audit entry in the activity log and dispatches an official notification to the appellant.
+
+---
+
+### 5. AI-Powered Report Analysis Engine
+
+New and existing reports are queued for automated AI analysis using OpenRouter (`OPENROUTER_MODEL`):
+
+- **Asynchronous Queue**: The API records reports immediately, and a background daemon processes pending reports every 5 seconds.
+- **Structured Evidence Evaluation**: The AI generates a structured advisory report containing:
+  - **Summary**: Concise synopsis of the allegation.
+  - **Potential Violations**: Identified policy categories.
+  - **Verbatim Evidence**: Extracted quotes from the reported content or explanation.
+  - **Credibility Assessment**: Categorized as `CREDIBLE`, `INCONCLUSIVE`, or `POTENTIALLY_ABUSIVE`.
+  - **Reporting Patterns**: Evaluation of volume, similarity, and submission timing.
+  - **Risk Level**: Triaged as `LOW`, `MEDIUM`, or `HIGH` risk.
+  - **Suggested Action & Limitations**: Actionable next steps and identified evidentiary gaps.
+- **Advisory Guardrails**: AI insights are strictly advisory to accelerate human triage; final enforcement decisions are made exclusively by authorized administrators.
+
+---
+
+### 6. API Endpoints Reference
+
+#### Admin & Moderation Endpoints (`/api/admin`)
+| Method | Endpoint | Auth | Purpose |
+|---|---|---|---|
+| `POST` | `/api/auth/admin/login` | Public | Authenticate admin credentials and issue 15-minute token |
+| `GET` | `/api/admin/overview` | Admin | Real-time counts of users, suspensions, reports, and appeals |
+| `GET` | `/api/admin/reports` | Admin | List reports with `status`, `type`, and `page` query filters |
+| `GET` | `/api/admin/reports/:reportId` | Admin | Fetch report detail, captured snapshots, AI analysis, and history |
+| `PATCH` | `/api/admin/reports/:reportId/review` | Admin | Transition pending report status to `UNDER_REVIEW` |
+| `GET` | `/api/admin/users` | Admin | Search users by username or email with report/warning metrics |
+| `GET` | `/api/admin/users/:userId` | Admin | Retrieve user moderation history and account status |
+| `POST` | `/api/admin/moderation` | Admin | Execute moderation action (Dismiss, Warn, Hide, Suspend, Restore) |
+| `GET` | `/api/admin/appeals` | Admin | List appeals (`status=pending`, `decided`, or `all`) |
+| `GET` | `/api/admin/appeals/:appealId` | Admin | Fetch appeal dossier, appellant statements, and history |
+| `PATCH` | `/api/admin/appeals/:appealId/decision` | Admin | Submit appeal decision or correct prior ruling |
+| `GET` | `/api/admin/activity` | Admin | Paginated audit log of all moderation and appeal actions |
+
+#### User Reporting & Account Status Endpoints
+| Method | Endpoint | Auth | Purpose |
+|---|---|---|---|
+| `POST` | `/api/posts/:targetId/report` | User | Submit a report against a post (max 5/hr) |
+| `POST` | `/api/users/:targetId/report` | User | Submit a report against a user profile (max 5/hr) |
+| `GET` | `/api/auth/status` | User (including suspended) | View active suspension details and moderation notices |
+| `GET` | `/api/auth/appeals` | User (including suspended) | List moderation actions eligible for appeal |
+| `POST` | `/api/auth/appeals` | User (including suspended) | Submit an appeal for an eligible moderation action |
+
+---
+
 ## 🔑 Environment Variables
 
 ### Backend (`server/.env`)
@@ -287,7 +445,10 @@ Socialsphere/
 | `JWT_REFRESH_SECRET` | Secret key for signing refresh tokens | Random 64-char hex string |
 | `CLIENT_URL` | Allowed frontend origin(s) for CORS and cookies | `http://localhost:5173` or `https://app.onrender.com` |
 | `OPENROUTER_API_KEY` | OpenRouter LLM API key | `sk-or-v1-...` |
-| `OPENROUTER_MODEL` | AI model identifier | `openrouter/free` |
+| `OPENROUTER_MODEL` | AI model identifier | `openai/gpt-4o-mini` |
+| `ADMIN_EMAIL` | One-time admin provisioning email | `admin@socialsphere.com` |
+| `ADMIN_USERNAME` | One-time admin provisioning username | `admin_master` |
+| `ADMIN_PASSWORD` | One-time admin provisioning password (min 16 chars) | `SuperSecretPassword123!` |
 | `RAZORPAY_KEY_ID` | Razorpay Key ID | `rzp_test_...` |
 | `RAZORPAY_KEY_SECRET` | Razorpay Key Secret | `S57j1...` |
 | `RAZORPAY_WEBHOOK_SECRET` | Optional webhook verification secret | Webhook secret from dashboard |
@@ -301,6 +462,7 @@ Socialsphere/
 |---|---|---|
 | `VITE_API_URL` | Backend API base URL (with or without `/api`) | `http://localhost:5000/api` |
 | `VITE_SOCKET_URL` | Socket.IO server URL | `http://localhost:5000` |
+| `VITE_OPENROUTER_API_KEY` | Client fallback key for Sphere AI chat | `sk-or-v1-...` |
 | `VITE_RAZORPAY_KEY_ID` | Razorpay public Key ID | `rzp_test_...` |
 | `VITE_GIPHY_API_KEY` | GIPHY public API key | `sXpGF...` |
 
@@ -341,6 +503,21 @@ The backend includes comprehensive automated unit and integration tests:
 
 ```bash
 cd server
+
+# Test admin authentication & dashboard access
+npm run test:admin
+
+# Test user and post report submission & rate limits
+npm run test:reports
+
+# Test OpenRouter AI report analysis queue & worker recovery
+npm run test:report-analysis
+
+# Test moderation enforcement, warnings, post hiding & suspensions
+npm run test:moderation
+
+# Test appeals lifecycle, dual-admin review & ruling corrections
+npm run test:appeals
 
 # Test billing primitives, INR paise conversion, grapheme limits & HMAC signatures
 npm run test:billing-unit

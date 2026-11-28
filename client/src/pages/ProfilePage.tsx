@@ -7,6 +7,7 @@ import {
     ArrowLeft,
     Loader2,
     ShieldAlert,
+    Flag,
     X,
     Lock,
 } from "lucide-react";
@@ -14,6 +15,7 @@ import { api } from "../api/client";
 import { useAuth } from "../features/auth/hooks";
 import { TweetCard } from "../components/TweetCard";
 import { Pagination } from "../components/Pagination";
+import { ReportModal } from "../components/ReportModal";
 import type { User, Tweet } from "../types";
 
 interface ProfilePageProps {
@@ -42,6 +44,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onOpenPremiumModal }) 
     const [loading, setLoading] = useState(true);
     const [isFollowLoading, setIsFollowLoading] = useState(false);
     const [showVerificationBanner, setShowVerificationBanner] = useState(true);
+    const [reportTargetId, setReportTargetId] = useState<string | null>(null);
 
     const limit = 10;
 
@@ -252,7 +255,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onOpenPremiumModal }) 
     if (!profile) {
         return (
             <main className="center-column flex-1 min-w-0 w-full min-h-screen md:min-h-0 md:h-full md:overflow-y-auto md:overflow-x-hidden relative border-r border-border-dark md:scroll-smooth py-16 px-5 text-center">
-                <h2 className="text-xl font-bold text-white">This account does not exist</h2>
+                <h2 className="text-xl font-bold text-white">This account is unavailable</h2>
                 <p className="text-text-secondary text-sm mt-2">Try searching for another user.</p>
             </main>
         );
@@ -291,7 +294,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onOpenPremiumModal }) 
                     className="w-28 h-28 sm:w-32 sm:h-32 rounded-full border-4 border-black bg-surface-secondary object-cover shadow-2xl flex-shrink-0"
                 />
 
-                <div className="flex items-center gap-2 mb-1">
+                <div className="mb-1 flex flex-wrap items-center justify-end gap-2">
                     {isOwnProfile ? (
                         <button
                             onClick={() => setIsEditing(true)}
@@ -301,6 +304,14 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onOpenPremiumModal }) 
                         </button>
                     ) : (
                         <>
+                            <button type="button" onClick={() => {
+                                if (currentUser) setReportTargetId(profile.id);
+                                else navigate("/auth");
+                            }}
+                                className="rounded-full border border-border-dark p-2 text-text-muted transition-colors hover:bg-white/5 hover:text-white"
+                                title="Report User" aria-label="Report User">
+                                <Flag size={18} aria-hidden="true" />
+                            </button>
                             <button
                                 onClick={handleBlockToggle}
                                 className={`p-2 rounded-full border transition-colors cursor-pointer ${
@@ -637,6 +648,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onOpenPremiumModal }) 
                         </div>
                     </div>
                 </div>
+            )}
+            {reportTargetId === profile.id && currentUser && !isOwnProfile && (
+                <ReportModal type="user" targetId={profile.id} username={profile.username} onClose={() => setReportTargetId(null)} />
             )}
         </main>
     );

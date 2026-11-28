@@ -82,6 +82,8 @@ export const NotificationsPage: React.FC = () => {
                 return <UserPlus size={20} className="text-text-muted" />;
             case "REPLY":
                 return <MessageCircle size={20} className="text-accent-blue fill-accent-blue" />;
+            case "MODERATION":
+                return <Bell size={20} className="text-amber-400" />;
         }
     };
 
@@ -175,7 +177,8 @@ export const NotificationsPage: React.FC = () => {
                                     console.error("Mark single read error:", err);
                                 }
                             }
-                            if (n.tweet?.id) navigate(`/post/${n.tweet.id}`);
+                            if (n.type === "MODERATION") navigate("/account/status");
+                            else if (n.tweet?.id) navigate(`/post/${n.tweet.id}`);
                             else navigate(`/profile/${n.sourceUser.username}`);
                         }}
                         className={`flex gap-3.5 px-5 py-4 border-b border-border-dark transition-colors cursor-pointer ${
@@ -187,6 +190,9 @@ export const NotificationsPage: React.FC = () => {
                         <div className="pt-0.5">{getIcon(n.type)}</div>
 
                         <div className="flex-1 min-w-0">
+                            {n.type === "MODERATION" ? (
+                                <p className="whitespace-pre-wrap break-words text-sm">{n.message}</p>
+                            ) : <>
                             <img
                                 src={
                                     n.sourceUser.avatarUrl ||
@@ -206,6 +212,7 @@ export const NotificationsPage: React.FC = () => {
                                     "{n.tweet.content.slice(0, 80)}..."
                                 </p>
                             )}
+                            </>}
                         </div>
                     </div>
                 ))

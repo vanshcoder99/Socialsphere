@@ -1,3 +1,10 @@
+export interface AccountSuspension {
+    type: "TEMPORARY" | "PERMANENT";
+    reason: string | null;
+    startedAt: string;
+    endsAt: string | null;
+}
+
 export interface User {
     id: string;
     name?: string | null;
@@ -34,6 +41,7 @@ export interface User {
     canViewContent?: boolean;
     isBlocked?: boolean;
     isBlockedBy?: boolean;
+    suspension?: AccountSuspension | null;
 }
 
 export interface TweetMediaItem {
@@ -78,7 +86,8 @@ export type PostMediaItem = TweetMediaItem;
 
 export interface NotificationItem {
     id: string;
-    type: "LIKE" | "RETWEET" | "FOLLOW" | "FOLLOW_REQUEST" | "FOLLOW_REQUEST_ACCEPTED" | "FOLLOW_REQUEST_REJECTED" | "REPLY";
+    type: "LIKE" | "RETWEET" | "FOLLOW" | "FOLLOW_REQUEST" | "FOLLOW_REQUEST_ACCEPTED" | "FOLLOW_REQUEST_REJECTED" | "REPLY" | "MODERATION";
+    message?: string | null;
     read: boolean;
     createdAt: string;
     sourceUser: {

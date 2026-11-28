@@ -1,5 +1,5 @@
 import React from "react";
-import { BrowserRouter, Routes, Route, useLocation, useNavigate } from "react-router-dom";
+import { BrowserRouter, Navigate, Routes, Route, useLocation, useNavigate } from "react-router-dom";
 import { Provider } from "react-redux";
 import { store } from "./store/store";
 import { AppStateBridge } from "./store/AppStateBridge";
@@ -20,6 +20,17 @@ import { PlansPage } from "./pages/PlansPage";
 import { BillingPage } from "./pages/BillingPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { HelpCenterPage } from "./pages/HelpCenterPage";
+import { AdminArea } from "./pages/admin/AdminArea";
+import { AccountStatusPage } from "./pages/AccountStatusPage";
+import { useAuth } from "./features/auth/hooks";
+
+function SocialArea() {
+    const { user } = useAuth();
+    const { pathname } = useLocation();
+    const page = pathname === "/account/status" ? <AccountStatusPage />
+        : user?.suspension ? <Navigate to="/account/status" replace /> : <MainLayout />;
+    return <><AppStateBridge />{page}</>;
+}
 
 const MainLayout: React.FC = () => {
     const location = useLocation();
@@ -64,8 +75,10 @@ export function App() {
     return (
         <Provider store={store}>
             <BrowserRouter>
-                <AppStateBridge />
-                <MainLayout />
+                <Routes>
+                    <Route path="/admin/*" element={<AdminArea />} />
+                    <Route path="*" element={<SocialArea />} />
+                </Routes>
             </BrowserRouter>
         </Provider>
     );

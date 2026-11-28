@@ -9,8 +9,10 @@ import { PrismaClient } from './generated/prisma/client.js';
 import cookieParser from 'cookie-parser';
 import { initSocket } from './socket.js';
 import { uploadDirectory } from './lib/upload.js';
+import { startReportAnalysisWorker } from './lib/report-analysis.js';
 
 import authRouter from './routes/auth.routes.js';
+import adminRouter from './routes/admin.routes.js';
 import userRouter from './routes/user.routes.js';
 import tweetRouter from './routes/tweet.routes.js';
 import aiRouter from './routes/ai.routes.js';
@@ -79,6 +81,7 @@ app.use(cookieParser());
 
 // Mount API Routers
 app.use("/api/auth", authRouter);
+app.use("/api/admin", adminRouter);
 app.use("/api/users", userRouter);
 app.use("/api/posts", tweetRouter);
 app.use("/api/tweets", tweetRouter);
@@ -133,6 +136,7 @@ export const io = initSocket(httpServer);
 const PORT = process.env.PORT || 5000;
 httpServer.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
+    httpServer.once("close", startReportAnalysisWorker(prisma));
 });
 
 // Graceful shutdown

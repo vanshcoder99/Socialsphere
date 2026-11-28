@@ -2,7 +2,8 @@ import { emitNotificationToUser } from '../socket.js';
 import type { Request, Response } from "express";
 import { prisma } from "../index.js";
 import type { AuthenticatedRequest } from "../middleware/auth.middleware.js";
-import { getUserContentAccess } from "../lib/privacy.js";
+import { getUserContentAccess, moderationVisibleTweetWhere } from "../lib/privacy.js";
+import { accountStatusSelect, accountSuspension, activeAccountWhere } from "../lib/account-status.js";
 import { getUserEntitlements } from "../lib/entitlements.js";
 
 // ==========================================
@@ -18,7 +19,7 @@ export const getUserProfile = async (req: AuthenticatedRequest, res: Response) =
         }
 
         const user = await prisma.user.findUnique({
-            where: { username },
+            where: { username, role: "USER" },
             select: {
                 id: true,
                 name: true,
@@ -27,12 +28,13 @@ export const getUserProfile = async (req: AuthenticatedRequest, res: Response) =
                 avatarUrl: true,
                 isVerified: true,
                 isPrivate: true,
+                ...accountStatusSelect,
                 createdAt: true,
                 _count: {
                     select: {
                         followers: true,
                         following: true,
-                        tweets: true,
+                        tweets: { where: moderationVisibleTweetWhere() },
                     },
                 },
             },
@@ -41,6 +43,8 @@ export const getUserProfile = async (req: AuthenticatedRequest, res: Response) =
         if (!user) {
             return res.status(404).json({ error: "User not found" });
         }
+        if (accountSuspension(user)) return res.status(404).json({ error: "This account is unavailable." });
+        const { suspendedAt, suspensionEndsAt, suspensionReason, ...publicProfile } = user;
 
         const entitlements = await getUserEntitlements(user.id);
 
@@ -91,7 +95,7 @@ export const getUserProfile = async (req: AuthenticatedRequest, res: Response) =
 
         return res.status(200).json({
             user: {
-                ...user,
+                ...publicProfile,
                 isVerified: entitlements.verifiedBadge,
                 subscription: { tier: entitlements.tier, status: entitlements.subscriptionStatus },
                 isFollowing,
@@ -226,7 +230,7 @@ export const followUser = async (req: AuthenticatedRequest, res: Response) => {
         }
 
         const targetUser = await prisma.user.findUnique({
-            where: { id: targetUserId },
+            where: { id: targetUserId, role: "USER" },
             select: { id: true, isPrivate: true },
         });
 
@@ -488,7 +492,9 @@ export const searchUsers = async (req: AuthenticatedRequest, res: Response) => {
 
         const users = await prisma.user.findMany({
             where: {
+                role: "USER",
                 AND: [
+                    activeAccountWhere(),
                     {
                         OR: [
                             { username: { contains: cleanQuery, mode: "insensitive" } },
@@ -557,6 +563,8 @@ export const getSuggestedUsers = async (req: AuthenticatedRequest, res: Response
 
         const [users, pendingRequests] = await Promise.all([prisma.user.findMany({
             where: {
+                role: "USER",
+                ...activeAccountWhere(),
                 ...(excludedIds.length > 0 ? { id: { notIn: excludedIds } } : {}),
             },
             take: limit,
@@ -601,7 +609,7 @@ export const getFollowers = async (req: AuthenticatedRequest, res: Response) => 
         }
 
         const targetUser = await prisma.user.findUnique({
-            where: { username },
+            where: { username, role: "USER" },
             select: { id: true, isPrivate: true },
         });
 
@@ -680,7 +688,7 @@ export const getFollowing = async (req: AuthenticatedRequest, res: Response) => 
         }
 
         const targetUser = await prisma.user.findUnique({
-            where: { username },
+            where: { username, role: "USER" },
             select: { id: true, isPrivate: true },
         });
 

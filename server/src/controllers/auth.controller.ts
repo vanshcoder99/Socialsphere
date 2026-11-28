@@ -5,6 +5,7 @@ import { generateAccessToken, generateRefreshToken, verifyRefreshToken } from ".
 import { verifyFirebaseIdToken } from "../lib/firebase.js";
 import { getUserEntitlements } from "../lib/entitlements.js";
 import type { AuthenticatedRequest } from "../middleware/auth.middleware.js";
+import { accountSuspension } from "../lib/account-status.js";
 
 export const getCookieOptions = () => ({
     httpOnly: true,
@@ -135,7 +136,7 @@ export const loginUser = async (req: Request, res: Response) => {
             }
         });
 
-        if (!user) {
+        if (!user || user.role === "ADMIN") {
             return res.status(401).json({ error: "Invalid credentials" });
         }
 
@@ -159,7 +160,7 @@ export const loginUser = async (req: Request, res: Response) => {
             },
         });
 
-        const tokenPayload = { userId: user.id, username: user.username };
+        const tokenPayload = { userId: user.id, username: user.username, sessionVersion: user.sessionVersion };
         const accessToken = generateAccessToken(tokenPayload);
         const refreshToken = generateRefreshToken(tokenPayload);
 
@@ -174,6 +175,9 @@ export const loginUser = async (req: Request, res: Response) => {
         });
 
         res.cookie("refreshToken", refreshToken, getCookieOptions());
+
+        const suspension = accountSuspension(user);
+        if (suspension) return res.json({ accessToken, suspension });
 
         return res.status(200).json({
             message: "Logged in successfully",
@@ -264,9 +268,11 @@ export const refreshAccessToken = async (req: Request, res: Response) => {
 
         const savedToken = await prisma.refreshToken.findUnique({
             where: { token: incomingRefreshToken },
+            include: { user: { select: { username: true, sessionVersion: true, role: true } } },
         });
 
-        if (!savedToken) {
+        if (!savedToken || savedToken.userId !== decoded.userId || savedToken.user.role !== "USER" ||
+            savedToken.user.sessionVersion !== (decoded.sessionVersion ?? 0)) {
             return res.status(403).json({ error: "Refresh token revoked or not found" });
         }
 
@@ -277,7 +283,8 @@ export const refreshAccessToken = async (req: Request, res: Response) => {
 
         const tokenPayload = {
             userId: decoded.userId,
-            username: decoded.username,
+            username: savedToken.user.username,
+            sessionVersion: savedToken.user.sessionVersion,
         };
 
         const newAccessToken = generateAccessToken(tokenPayload);
@@ -328,8 +335,14 @@ export const googleAuth = async (req: Request, res: Response) => {
         }
 
         let user = await prisma.user.findUnique({ where: { firebaseUid: uid } });
+        if (user?.role === "ADMIN") {
+            return res.status(401).json({ error: "Google authentication could not be verified. Please try again." });
+        }
         if (!user) {
             const emailMatch = await prisma.user.findUnique({ where: { email } });
+            if (emailMatch?.role === "ADMIN") {
+                return res.status(401).json({ error: "Google authentication could not be verified. Please try again." });
+            }
             if (emailMatch?.firebaseUid && emailMatch.firebaseUid !== uid) {
                 return res.status(409).json({ error: "This email is already linked to another Google account" });
             }
@@ -385,7 +398,7 @@ export const googleAuth = async (req: Request, res: Response) => {
             },
         });
 
-        const tokenPayload = { userId: user.id, username: user.username };
+        const tokenPayload = { userId: user.id, username: user.username, sessionVersion: user.sessionVersion };
         const accessToken = generateAccessToken(tokenPayload);
         const refreshToken = generateRefreshToken(tokenPayload);
 
@@ -400,6 +413,9 @@ export const googleAuth = async (req: Request, res: Response) => {
         });
 
         res.cookie("refreshToken", refreshToken, getCookieOptions());
+
+        const suspension = accountSuspension(user);
+        if (suspension) return res.json({ accessToken, suspension });
 
         return res.status(200).json({
             message: "Signed in with Google successfully",
@@ -434,6 +450,10 @@ export const getCurrentUser = async (req: AuthenticatedRequest, res: Response) =
 
         if (!userId) {
             return res.status(401).json({ error: "Unauthorized" });
+        }
+        if (req.suspension) {
+            res.set("Cache-Control", "no-store");
+            return res.json({ user: { id: userId, username: req.user?.username, suspension: req.suspension } });
         }
 
         const user = await prisma.user.findUnique({
@@ -477,4 +497,15 @@ export const getCurrentUser = async (req: AuthenticatedRequest, res: Response) =
         console.error("Error in getCurrentUser:", error);
         return res.status(500).json({ error: "Internal server error" });
     }
+};
+
+export const getAccountStatus = async (req: AuthenticatedRequest, res: Response) => {
+    res.set("Cache-Control", "no-store");
+    const notices = await prisma.notification.findMany({
+        where: { userId: req.user!.userId, type: "MODERATION" },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+        select: { id: true, message: true, createdAt: true },
+    });
+    res.json({ suspension: req.suspension ?? null, notices });
 };

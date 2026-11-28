@@ -1,4 +1,5 @@
 import { prisma } from "../index.js";
+import { activeAccountWhere } from "./account-status.js";
 
 export type DirectMessageAccess = {
     allowed: boolean;
@@ -10,7 +11,7 @@ export const getDirectMessageAccess = async (
     userId: string,
     otherUserId: string
 ): Promise<DirectMessageAccess> => {
-    const [block, followedBy] = await Promise.all([
+    const [block, followedBy, activePeer] = await Promise.all([
         prisma.block.findFirst({
             where: {
                 OR: [
@@ -24,11 +25,12 @@ export const getDirectMessageAccess = async (
             where: { followerId_followingId: { followerId: otherUserId, followingId: userId } },
             select: { id: true },
         }),
+        prisma.user.findUnique({ where: { id: otherUserId, role: "USER", ...activeAccountWhere() }, select: { id: true } }),
     ]);
 
     // Unblocked users may start a request. Conversation state decides whether it
     // appears in the recipient's Requests or the normal conversation list.
-    return { allowed: !block, blocked: Boolean(block), otherFollowsUser: Boolean(followedBy) };
+    return { allowed: !block && Boolean(activePeer), blocked: Boolean(block), otherFollowsUser: Boolean(followedBy) };
 };
 
 export const directMessageAccessError = (access: DirectMessageAccess) =>

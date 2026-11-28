@@ -22,6 +22,7 @@ import {
     authenticateToken,
     optionalAuthenticateToken,
 } from "../middleware/auth.middleware.js";
+import { submitReport } from "../controllers/report.controller.js";
 
 const router = Router();
 
@@ -34,8 +35,8 @@ router.get("/user/:username", optionalAuthenticateToken as any, getUserTweets);
 router.get("/bookmarks", authenticateToken as any, getUserBookmarks);
 
 // Real-Time Views Tracking
-router.post("/views/batch", recordBatchTweetViews as any);
-router.post("/:id/view", recordTweetView as any);
+router.post("/views/batch", optionalAuthenticateToken, recordBatchTweetViews);
+router.post("/:id/view", optionalAuthenticateToken, recordTweetView);
 
 // Tweet CRUD
 router.post("/", authenticateToken as any, createTweet);
@@ -50,5 +51,6 @@ router.post("/:tweetId/like", authenticateToken as any, toggleLike);
 router.post("/:tweetId/repost", authenticateToken as any, toggleRetweet);
 router.post("/:tweetId/retweet", authenticateToken as any, toggleRetweet);
 router.post("/:tweetId/bookmark", authenticateToken as any, toggleBookmark);
+router.post("/:targetId/report", authenticateToken, submitReport("POST"));
 
 export default router;

@@ -41,6 +41,7 @@ export const connectSocket = (userId: string, dispatch: AppDispatch) => {
         if (currentToken) socket.emit("authenticate", currentToken);
     });
     socket.on("disconnect", () => dispatch(socketDisconnected()));
+    socket.on("account:restricted", () => window.dispatchEvent(new Event("account:restricted")));
     socket.on("notification:new", (notification: NotificationItem) => dispatch(setLatestNotification(notification)));
     socket.on("tweet:new", (tweet: Tweet) => {
         if (tweet.author.id !== userId) dispatch(setLatestTweet(tweet));

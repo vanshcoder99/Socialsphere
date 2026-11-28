@@ -67,11 +67,9 @@ export const SphereAiWidget: React.FC = () => {
     return (
         <aside
             aria-label="Sphere AI Assistant"
-            className={`fixed z-50 flex flex-col items-end transition-all duration-300 select-none ${
-                hasRightSidebar
-                    ? "bottom-20 right-4 sm:bottom-6 sm:right-6 xl:right-[370px] 2xl:right-[400px]"
-                    : "bottom-20 right-4 sm:bottom-6 sm:right-6"
-            }`}
+            className={`fixed bottom-20 z-50 flex flex-col items-end transition-all duration-300 select-none sm:bottom-6 ${
+                isOpen ? "right-4 sm:right-6" : "right-14"
+            } ${hasRightSidebar ? "xl:right-[370px] 2xl:right-[400px]" : "xl:right-6"}`}
         >
             {/* Expanded Floating Chatbot Window */}
             {isOpen && (
@@ -261,7 +259,7 @@ export const SphereAiWidget: React.FC = () => {
                     aria-label="Open Sphere AI Chatbot"
                 >
                     {/* Glowing outer pulse aura */}
-                    <div className="absolute inset-0 rounded-full bg-cyan-400/20 animate-ping -z-10 opacity-75" />
+                    <div className="pointer-events-none absolute inset-0 rounded-full bg-cyan-400/20 animate-ping -z-10 opacity-75" />
 
                     {/* Logo Icon */}
                     <SphereAiIcon size={30} showPulse />

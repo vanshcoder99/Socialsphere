@@ -10,6 +10,7 @@ import {
     Share2,
     MoreHorizontal,
     Frown,
+    Flag,
     UserPlus,
     UserMinus,
     Ban,
@@ -23,6 +24,7 @@ import { useAuth } from "../features/auth/hooks";
 import { MediaLightboxModal } from "./MediaLightboxModal";
 import { PostActivityModal } from "./PostActivityModal";
 import { SharePostModal } from "./SharePostModal";
+import { ReportModal } from "./ReportModal";
 import type { Tweet, TweetMediaItem } from "../types";
 
 const formatMetricCount = (count: number): string => {
@@ -76,15 +78,18 @@ export const TweetCard: React.FC<TweetCardProps> = ({
     const [lightboxIndex, setLightboxIndex] = useState(0);
 
     // More Options Menu & Interactive Features
-    const [menuOpen, setMenuOpen] = useState(false);
+    const [menuLayout, setMenuLayout] = useState<{ opensAbove: boolean; maxHeight: number } | null>(null);
+    const menuOpen = menuLayout !== null;
     const [isHidden, setIsHidden] = useState(false);
     const [isBlocked, setIsBlocked] = useState(false);
     const [isFollowing, setIsFollowing] = useState(false);
     const [activityModalOpen, setActivityModalOpen] = useState(false);
     const [shareModalOpen, setShareModalOpen] = useState(false);
+    const [reportModalOpen, setReportModalOpen] = useState(false);
     const [toastMessage, setToastMessage] = useState<string | null>(null);
 
     const menuRef = useRef<HTMLDivElement>(null);
+    const moreOptionsRef = useRef<HTMLButtonElement>(null);
     const toastTimeoutRef = useRef<number | null>(null);
 
     const showToast = (message: string) => {
@@ -98,11 +103,11 @@ export const TweetCard: React.FC<TweetCardProps> = ({
         if (!menuOpen) return;
         const handleClickOutside = (event: MouseEvent) => {
             if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-                setMenuOpen(false);
+                setMenuLayout(null);
             }
         };
         const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.key === "Escape") setMenuOpen(false);
+            if (event.key === "Escape") setMenuLayout(null);
         };
         document.addEventListener("mousedown", handleClickOutside);
         document.addEventListener("keydown", handleKeyDown);
@@ -255,7 +260,7 @@ export const TweetCard: React.FC<TweetCardProps> = ({
 
     const handleDelete = async (e: React.MouseEvent) => {
         e.stopPropagation();
-        setMenuOpen(false);
+        setMenuLayout(null);
         if (!window.confirm("Are you sure you want to delete this post?")) return;
 
         try {
@@ -272,7 +277,7 @@ export const TweetCard: React.FC<TweetCardProps> = ({
     // Actions from the '...' Dropdown Menu
     const handleNotInterested = (e: React.MouseEvent) => {
         e.stopPropagation();
-        setMenuOpen(false);
+        setMenuLayout(null);
         setIsHidden(true);
         if (onHide) onHide(tweet.id);
         showToast("Thanks. We'll show fewer posts like this.");
@@ -280,7 +285,7 @@ export const TweetCard: React.FC<TweetCardProps> = ({
 
     const handleToggleFollow = async (e: React.MouseEvent) => {
         e.stopPropagation();
-        setMenuOpen(false);
+        setMenuLayout(null);
         if (!user) {
             navigate("/auth");
             return;
@@ -304,7 +309,7 @@ export const TweetCard: React.FC<TweetCardProps> = ({
 
     const handleBlock = async (e: React.MouseEvent) => {
         e.stopPropagation();
-        setMenuOpen(false);
+        setMenuLayout(null);
         if (!user) {
             navigate("/auth");
             return;
@@ -324,7 +329,7 @@ export const TweetCard: React.FC<TweetCardProps> = ({
 
     const handlePin = (e: React.MouseEvent) => {
         e.stopPropagation();
-        setMenuOpen(false);
+        setMenuLayout(null);
         showToast("Post pinned to your profile.");
     };
 
@@ -451,9 +456,22 @@ export const TweetCard: React.FC<TweetCardProps> = ({
                     {/* '...' More Options Button & Dropdown Menu */}
                     <div className="relative">
                         <button
+                            ref={moreOptionsRef}
+                            type="button"
                             onClick={(e) => {
                                 e.stopPropagation();
-                                setMenuOpen((prev) => !prev);
+                                if (menuOpen) {
+                                    setMenuLayout(null);
+                                    return;
+                                }
+                                const trigger = e.currentTarget.getBoundingClientRect();
+                                const column = e.currentTarget.closest("main")?.getBoundingClientRect();
+                                const top = Math.max(0, column?.top ?? 0);
+                                const bottom = Math.min(window.innerHeight, column?.bottom ?? window.innerHeight);
+                                const above = trigger.top - top - 8;
+                                const below = bottom - trigger.bottom - 8;
+                                const opensAbove = below < 240 && above > below;
+                                setMenuLayout({ opensAbove, maxHeight: Math.max(0, opensAbove ? above : below) });
                             }}
                             className="text-text-muted hover:text-white p-1 rounded-full hover:bg-white/10 transition-colors cursor-pointer"
                             title="More options"
@@ -463,11 +481,12 @@ export const TweetCard: React.FC<TweetCardProps> = ({
                         </button>
 
                         {/* Dropdown Menu popover */}
-                        {menuOpen && (
+                        {menuLayout && (
                             <div
                                 ref={menuRef}
                                 onClick={(e) => e.stopPropagation()}
-                                className="absolute right-0 top-8 z-50 w-56 rounded-2xl border border-white/10 bg-[#0e1217] py-2 shadow-2xl shadow-black/95 backdrop-blur-xl animate-in fade-in zoom-in-95 duration-100"
+                                className={`absolute right-0 z-50 w-56 overflow-y-auto rounded-2xl border border-white/10 bg-[#0e1217] py-2 shadow-2xl shadow-black/95 backdrop-blur-xl ${menuLayout.opensAbove ? "bottom-full mb-1" : "top-full mt-1"}`}
+                                style={{ maxHeight: menuLayout.maxHeight }}
                             >
                                 {!isAuthor ? (
                                     <>
@@ -505,6 +524,15 @@ export const TweetCard: React.FC<TweetCardProps> = ({
                                         >
                                             <Ban size={18} className="text-white shrink-0" />
                                             <span>Block @{tweet.author.username}</span>
+                                        </button>
+                                        <button type="button" onClick={() => {
+                                            setMenuLayout(null);
+                                            if (user) setReportModalOpen(true);
+                                            else navigate("/auth");
+                                        }}
+                                            className="flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left text-sm font-bold text-white hover:bg-white/[0.08]">
+                                            <Flag size={18} aria-hidden="true" className="shrink-0" />
+                                            Report Post
                                         </button>
                                     </>
                                 ) : (
@@ -725,6 +753,12 @@ export const TweetCard: React.FC<TweetCardProps> = ({
                 onClose={() => setShareModalOpen(false)}
                 tweet={tweet}
             />
+            {reportModalOpen && user && !isAuthor && (
+                <ReportModal type="post" targetId={tweet.id} username={tweet.author.username} onClose={() => {
+                    setReportModalOpen(false);
+                    requestAnimationFrame(() => moreOptionsRef.current?.focus());
+                }} />
+            )}
         </article>
     );
 };

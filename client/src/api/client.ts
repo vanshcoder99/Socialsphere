@@ -1,7 +1,7 @@
 import axios from "axios";
 
 const rawApiUrl = (import.meta.env.VITE_API_URL || "http://localhost:5000/api").trim().replace(/\/$/, "");
-const API_BASE_URL = rawApiUrl.endsWith("/api") ? rawApiUrl : `${rawApiUrl}/api`;
+export const API_BASE_URL = rawApiUrl.endsWith("/api") ? rawApiUrl : `${rawApiUrl}/api`;
 
 export const api = axios.create({
     baseURL: API_BASE_URL,
@@ -54,9 +54,14 @@ api.interceptors.response.use(
     (response) => response,
     async (error) => {
         const originalRequest = error.config;
+        if (error.response?.data?.code === "ACCOUNT_SUSPENDED") {
+            window.dispatchEvent(new Event("account:restricted"));
+            return Promise.reject(error);
+        }
 
         if (
             (error.response?.status === 403 || error.response?.status === 401) &&
+            originalRequest &&
             !originalRequest._retry &&
             !originalRequest.url?.includes("/auth/refresh") &&
             !originalRequest.url?.includes("/auth/login") &&

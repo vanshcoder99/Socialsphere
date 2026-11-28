@@ -17,6 +17,7 @@ import {
     cancelFollowRequest,
 } from "../controllers/user.controller.js";
 import { authenticateToken, optionalAuthenticateToken } from "../middleware/auth.middleware.js";
+import { submitReport } from "../controllers/report.controller.js";
 
 const router = Router();
 
@@ -48,5 +49,6 @@ router.post("/follow-requests/:requestId/cancel", authenticateToken as any, canc
 // Block / Unblock (protected)
 router.post("/block/:targetUserId", authenticateToken as any, blockUser);
 router.post("/unblock/:targetUserId", authenticateToken as any, unblockUser);
+router.post("/:targetId/report", authenticateToken, submitReport("USER"));
 
 export default router;
