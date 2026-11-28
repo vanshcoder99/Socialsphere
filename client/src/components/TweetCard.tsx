@@ -48,7 +48,7 @@ interface TweetCardProps {
 const getMediaUrl = (url: string) => {
     if (!url) return "";
     if (url.startsWith("/uploads/")) {
-        const backendOrigin = (import.meta.env.VITE_API_URL || "http://localhost:5000/api").replace(/\/api$/, "");
+        const backendOrigin = (import.meta.env.VITE_API_URL || "https://sccialsphere-backend.onrender.com/api").replace(/\/api$/, "");
         return `${backendOrigin}${url}`;
     }
     return url;

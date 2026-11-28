@@ -81,7 +81,7 @@ Knowledge Base of SocialSphere:
         method: "POST",
         headers: {
             Authorization: `Bearer ${directApiKey}`,
-            "HTTP-Referer": typeof window !== "undefined" ? window.location.origin : "https://socialsphere.com",
+            "HTTP-Referer": typeof window !== "undefined" ? window.location.origin : "https://socialsphere-zhzd.onrender.com",
             "X-Title": "SocialSphere",
             "Content-Type": "application/json",
         },

@@ -53,7 +53,7 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({
     const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-    const postUrl = `${window.location.origin}/tweet/${tweet.id}`;
+    const postUrl = `${window.location.origin}/post/${tweet.id}`;
 
     // Handle Escape key
     useEffect(() => {

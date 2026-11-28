@@ -18,7 +18,7 @@ export async function callOpenRouter(
         method: "POST",
         headers: {
             Authorization: `Bearer ${apiKey}`,
-            "HTTP-Referer": process.env.CLIENT_URL?.trim() || "http://localhost:5173",
+            "HTTP-Referer": process.env.CLIENT_URL?.trim() || "https://socialsphere-zhzd.onrender.com",
             "X-Title": "SocialSphere",
             "Content-Type": "application/json",
         },

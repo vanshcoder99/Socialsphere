@@ -443,7 +443,7 @@ New and existing reports are queued for automated AI analysis using OpenRouter (
 | `DATABASE_URL` | Neon PostgreSQL pooled connection string | `postgresql://...@neon.tech/db?sslmode=require` |
 | `JWT_SECRET` | Secret key for signing access tokens (min 32 chars) | Random 64-char hex string |
 | `JWT_REFRESH_SECRET` | Secret key for signing refresh tokens | Random 64-char hex string |
-| `CLIENT_URL` | Allowed frontend origin(s) for CORS and cookies | `http://localhost:5173` or `https://app.onrender.com` |
+| `CLIENT_URL` | Allowed frontend origin(s) for CORS and cookies | `https://socialsphere-zhzd.onrender.com` or `http://localhost:5173` |
 | `OPENROUTER_API_KEY` | OpenRouter LLM API key | `sk-or-v1-...` |
 | `OPENROUTER_MODEL` | AI model identifier | `openai/gpt-4o-mini` |
 | `ADMIN_EMAIL` | One-time admin provisioning email | `admin@socialsphere.com` |
@@ -460,8 +460,8 @@ New and existing reports are queued for automated AI analysis using OpenRouter (
 
 | Variable | Description | Example / Default |
 |---|---|---|
-| `VITE_API_URL` | Backend API base URL (with or without `/api`) | `http://localhost:5000/api` |
-| `VITE_SOCKET_URL` | Socket.IO server URL | `http://localhost:5000` |
+| `VITE_API_URL` | Backend API base URL (with or without `/api`) | `https://sccialsphere-backend.onrender.com/api` |
+| `VITE_SOCKET_URL` | Socket.IO server URL | `https://sccialsphere-backend.onrender.com` |
 | `VITE_OPENROUTER_API_KEY` | Client fallback key for Sphere AI chat | `sk-or-v1-...` |
 | `VITE_RAZORPAY_KEY_ID` | Razorpay public Key ID | `rzp_test_...` |
 | `VITE_GIPHY_API_KEY` | GIPHY public API key | `sXpGF...` |
@@ -493,7 +493,7 @@ SocialSphere includes a ready-to-use [`render.yaml`](./render.yaml) specificatio
 * **Environment Variables**: Set `VITE_API_URL` to your backend URL + `/api`.
 
 > [!TIP]
-> After deploying both services, remember to set `CLIENT_URL` in your backend environment to your live frontend URL (e.g. `https://socialsphere-web.onrender.com`).
+> After deploying both services, set `CLIENT_URL` in your backend environment to your live frontend URL (`https://socialsphere-zhzd.onrender.com`).
 
 ---
 

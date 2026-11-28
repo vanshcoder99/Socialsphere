@@ -45,14 +45,18 @@ const app = express();
 // Trust reverse proxy (Render, Cloudflare, etc.) so secure HTTPS cookies and client IP resolution work
 app.set("trust proxy", 1);
 
-const rawClientUrl = process.env.CLIENT_URL || "http://localhost:5173";
-const allowedOrigins = rawClientUrl
+const defaultClientUrls = [
+    "https://socialsphere-zhzd.onrender.com",
+    "http://localhost:5173",
+    "http://localhost:3000",
+    "http://localhost:5000",
+];
+const rawClientUrl = process.env.CLIENT_URL || "";
+const configuredOrigins = rawClientUrl
     .split(",")
     .map((url) => url.trim().replace(/\/$/, ""))
     .filter(Boolean);
-if (!allowedOrigins.includes("http://localhost:5173")) {
-    allowedOrigins.push("http://localhost:5173");
-}
+const allowedOrigins = Array.from(new Set([...defaultClientUrls, ...configuredOrigins]));
 
 app.use(
     cors({
@@ -60,7 +64,11 @@ app.use(
             // Allow requests with no origin (e.g. mobile apps, curl, server-to-server)
             if (!origin) return callback(null, true);
             const normalized = origin.replace(/\/$/, "");
-            if (allowedOrigins.includes(normalized) || allowedOrigins.includes("*")) {
+            if (
+                allowedOrigins.includes(normalized) ||
+                allowedOrigins.includes("*") ||
+                normalized.endsWith(".onrender.com")
+            ) {
                 return callback(null, true);
             }
             if (process.env.NODE_ENV !== "production" && (normalized.includes("localhost") || normalized.includes("127.0.0.1"))) {

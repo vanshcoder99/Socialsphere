@@ -1,6 +1,6 @@
 import axios from "axios";
 
-const rawApiUrl = (import.meta.env.VITE_API_URL || "http://localhost:5000/api").trim().replace(/\/$/, "");
+const rawApiUrl = (import.meta.env.VITE_API_URL || "https://sccialsphere-backend.onrender.com/api").trim().replace(/\/$/, "");
 export const API_BASE_URL = rawApiUrl.endsWith("/api") ? rawApiUrl : `${rawApiUrl}/api`;
 
 export const api = axios.create({
