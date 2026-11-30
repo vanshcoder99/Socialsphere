@@ -14,11 +14,12 @@ export async function callOpenRouter(
     if (!apiKey) throw new OpenRouterError("OPENROUTER_API_KEY is not configured in backend environment variables.", 503);
 
     const model = process.env.OPENROUTER_MODEL?.trim() || "openai/gpt-4o-mini";
+    const clientUrl = (process.env.CLIENT_URL?.split(",")[0] || "https://socialsphere-zhzd.onrender.com").trim().replace(/\/$/, "");
     const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST",
         headers: {
             Authorization: `Bearer ${apiKey}`,
-            "HTTP-Referer": process.env.CLIENT_URL?.trim() || "https://socialsphere-zhzd.onrender.com",
+            "HTTP-Referer": clientUrl,
             "X-Title": "SocialSphere",
             "Content-Type": "application/json",
         },
